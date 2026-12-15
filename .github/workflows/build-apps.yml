@@ -1,0 +1,89 @@
+name: Build Android APK & iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      android_build_type:
+        description: 'Android build típusa (debug: azonnal telepíthető, release: aláíratlan)'
+        required: false
+        type: choice
+        options:
+          - debug
+          - release
+        default: debug
+      api_url:
+        description: 'Opcionális saját háttérszerver URL (üresen hagyva közvetlen mobilos mód)'
+        required: false
+        default: ''
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-android:
+    name: JobbMintATv APK (Android)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Forráskód letöltése
+        uses: actions/checkout@v5
+
+      - name: Node.js beállítása
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Java 21 (JDK) beállítása
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Android APK fordítása
+        env:
+          VITE_API_BASE: ${{ github.event.inputs.api_url || '' }}
+          BUILD_TYPE: ${{ github.event.inputs.android_build_type || 'debug' }}
+        run: |
+          chmod +x ./build.sh
+          if [[ "$BUILD_TYPE" == "release" ]]; then
+            ./build.sh --release
+          else
+            ./build.sh
+          fi
+
+      - name: Android APK feltöltése (Artifact)
+        uses: actions/upload-artifact@v6
+        with:
+          name: JobbMintATv-Android-APK
+          path: JobbMintATv.apk
+          retention-days: 30
+
+  build-ios:
+    name: JobbMintATv Unsigned IPA (iOS)
+    runs-on: macos-15
+
+    steps:
+      - name: Forráskód letöltése
+        uses: actions/checkout@v5
+
+      - name: Node.js beállítása
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: iOS IPA fordítása
+        env:
+          VITE_API_BASE: ${{ github.event.inputs.api_url || '' }}
+        run: |
+          chmod +x ./build-ios.sh
+          ./build-ios.sh
+
+      - name: iOS IPA feltöltése (Artifact)
+        uses: actions/upload-artifact@v6
+        with:
+          name: JobbMintATv-iOS-IPA
+          path: JobbMintATv.ipa
+          retention-days: 30

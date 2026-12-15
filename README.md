@@ -18,8 +18,13 @@ Mobilra és tabletre optimalizált magyar film- és sorozatkezelő alkalmazás *
 
 ## Használat és fordítás
 
-### 1. Android APK fordítása (Linux)
+### 1. Android APK fordítása (GitHub Actions / Linux)
 
+#### Automatikus fordítás GitHubon:
+1. A kódot GitHubra feltöltve (`main` vagy `master` ágra pusholva automatikusan elindul, vagy kézzel: **Actions → Build Android APK & iOS IPA → Run workflow**).
+2. A futás **Summary** oldalának alján az **Artifacts** részből töltsd le a **`JobbMintATv-Android-APK`** csomagot, amelyben kicsomagolva megtalálod a telepíthető **`JobbMintATv.apk`** fájlt (ugyanitt található az iOS **`JobbMintATv-iOS-IPA`** csomag is).
+
+#### Helyi fordítás Linuxon:
 A `./build.sh` szkript automatikusan telepíti a függőségeket, lefordítja a webes felületet, létrehozza a Capacitor Android projektet, integrálja a natív Google Cast modult és elkészíti a telepíthető `.apk` fájlt.
 
 **Előfeltételek:** Node.js, npm, JDK 17 vagy 21 (az Android SDK-t szükség esetén automatikusan letölti a szkript).
@@ -44,10 +49,10 @@ Hasznos kapcsolók:
 
 ### 2. iOS `.ipa` fordítása (GitHub Actions / macOS)
 
-Linuxon nem lehet közvetlenül iOS appot fordítani, ezért a projekt tartalmaz egy kész **GitHub Actions** munkafolyamatot (`.github/workflows/build-ios.yml`), amely felhős macOS gépen (`macos-15`) fordítja le az **aláíratlan `.ipa`** csomagot.
+Linuxon nem lehet közvetlenül iOS appot fordítani, ezért a projekt tartalmaz egy kész **GitHub Actions** munkafolyamatot (`.github/workflows/build-apps.yml`), amely felhős macOS gépen (`macos-15`) lefordítja az **aláíratlan `.ipa`** csomagot (párhuzamosan az Android `.apk`-val).
 
 #### Automatikus fordítás GitHubon:
-1. Töltsd fel a kódot egy GitHub repositoryba (`main` vagy `master` ágra pusholva automatikusan elindul), **vagy** indítsd el kézzel a **Actions → Build iOS IPA → Run workflow** gombbal.
+1. Töltsd fel a kódot a GitHub repositoryba (`main` vagy `master` ágra pusholva automatikusan elindul), **vagy** indítsd el kézzel az **Actions → Build Android APK & iOS IPA → Run workflow** gombbal.
 2. Várd meg a zöld pipát, majd a futás **Summary** oldalának alján az **Artifacts** részből töltsd le a **`JobbMintATv-iOS-IPA`** csomagot.
 3. A letöltött `.zip` fájl kicsomagolása után megkapod a **`JobbMintATv.ipa`** fájlt.
 
