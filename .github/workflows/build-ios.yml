@@ -1,0 +1,41 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: 'Opcionális saját háttérszerver URL (üresen hagyva közvetlen mobilos mód)'
+        required: false
+        default: ''
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-ios:
+    name: JobbMintATv Unsigned IPA (iOS)
+    runs-on: macos-15
+
+    steps:
+      - name: Forráskód letöltése
+        uses: actions/checkout@v4
+
+      - name: Node.js beállítása
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: iOS IPA fordítása
+        env:
+          VITE_API_BASE: ${{ github.event.inputs.api_url || '' }}
+        run: |
+          chmod +x ./build-ios.sh
+          ./build-ios.sh
+
+      - name: IPA feltöltése letölthető fájlként (Artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: JobbMintATv-iOS-IPA
+          path: JobbMintATv.ipa
+          retention-days: 30

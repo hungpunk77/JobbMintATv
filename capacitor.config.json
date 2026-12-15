@@ -1,0 +1,17 @@
+{
+  "appId": "hu.jobbmintatv.app",
+  "appName": "JobbMintATv",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  },
+  "ios": {
+    "contentInset": "never",
+    "allowsLinkPreview": false,
+    "backgroundColor": "#0A0B0E"
+  }
+}

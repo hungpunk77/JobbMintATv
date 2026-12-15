@@ -1,0 +1,8 @@
+{
+  "name": "Filmek",
+  "description": "Letisztult, mobilra optimalizált magyar film- és sorozatkezelő Chromecast és Android TV átküldéssel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

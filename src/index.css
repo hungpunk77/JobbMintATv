@@ -1,0 +1,59 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --app-bg: #0A0B0E;
+    --app-surface: #13151B;
+    --app-surface-2: #1A1D26;
+    --app-accent: #E11D48;
+    --app-accent-hover: #BE123C;
+  }
+
+  :root[data-source="sorozatok"] {
+    --app-bg: #070B12;
+    --app-surface: #0F1726;
+    --app-surface-2: #162136;
+    --app-accent: #0EA5E9;
+    --app-accent-hover: #0284C7;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--app-bg);
+    color: #F4F5F7;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
