@@ -40,8 +40,8 @@ export function TopBar({
         ];
 
   return (
-    <header className="sticky top-0 z-30 h-14 border-b border-white/[0.08] bg-[var(--app-bg)]/90 backdrop-blur-md pt-safe">
-      <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6">
+    <header className="sticky top-0 z-30 h-14 w-full border-b border-white/[0.08] bg-[var(--app-bg)]/90 backdrop-blur-md pt-safe">
+      <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-2 sm:gap-6 px-3 sm:px-6">
         <button
           type="button"
           onClick={onToggleSource}
@@ -55,10 +55,10 @@ export function TopBar({
               ? 'Kattints a JobbMintATv módra váltáshoz'
               : 'Kattints a Sorozatok módra váltáshoz'
           }
-          className="inline-flex min-h-[44px] items-center gap-1.5 font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)] rounded-lg px-1 -ml-1 hover:bg-white/[0.06] transition-colors"
+          className="inline-flex min-h-[40px] sm:min-h-[44px] min-w-0 items-center gap-1 sm:gap-1.5 font-display text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)] rounded-lg px-1 -ml-1 hover:bg-white/[0.06] transition-colors"
         >
-          <span>{contentSource === 'sorozatok' ? 'Sorozatok' : 'JobbMintATv'}</span>
-          <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--app-accent)]" />
+          <span className="truncate">{contentSource === 'sorozatok' ? 'Sorozatok' : 'JobbMintATv'}</span>
+          <ArrowLeftRight className="h-3.5 w-3.5 shrink-0 text-[var(--app-accent)]" />
         </button>
 
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
@@ -81,14 +81,14 @@ export function TopBar({
           })}
         </nav>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <PWAInstallButton />
 
           <button
             type="button"
             onClick={onOpenCastManager}
             aria-label="TV átküldés kezelése"
-            className={`flex h-11 min-w-[44px] items-center justify-center gap-2 rounded-xl px-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)] ${
+            className={`flex h-10 w-10 sm:h-11 sm:w-auto sm:min-w-[44px] items-center justify-center gap-2 rounded-xl sm:px-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)] ${
               castState.connected
                 ? 'bg-[var(--app-accent)] text-white'
                 : 'text-[#D1D5DB] hover:bg-white/[0.07] hover:text-white'
@@ -104,7 +104,7 @@ export function TopBar({
             type="button"
             onClick={onOpenSettings}
             aria-label="Beállítások"
-            className="flex h-11 w-11 items-center justify-center rounded-xl text-[#D1D5DB] transition-colors hover:bg-white/[0.07] hover:text-white shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)]"
+            className="flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl text-[#D1D5DB] transition-colors hover:bg-white/[0.07] hover:text-white shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)]"
           >
             <Settings className="h-5 w-5" />
           </button>
@@ -113,7 +113,7 @@ export function TopBar({
             type="button"
             onClick={onOpenSearch}
             aria-label="Keresés filmek és sorozatok között"
-            className="flex h-11 min-w-[44px] items-center justify-center gap-2 rounded-xl bg-white/[0.08] px-3.5 text-sm font-medium text-white transition-colors hover:bg-white/[0.14] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)]"
+            className="flex h-10 w-10 sm:h-11 sm:w-auto sm:min-w-[44px] items-center justify-center gap-2 rounded-xl bg-white/[0.08] sm:px-3.5 text-sm font-medium text-white transition-colors hover:bg-white/[0.14] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)]"
           >
             <Search className="h-4 w-4" />
             <span className="hidden sm:inline">Keresés</span>

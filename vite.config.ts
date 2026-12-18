@@ -12,11 +12,13 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
+        useCredentials: true,
+        includeAssets: ['favicon.ico', 'icon.svg'],
         manifest: {
           id: '/',
           name: 'JobbMintATv — Filmek és Sorozatok',
           short_name: 'JobbMintATv',
+          lang: 'hu',
           description:
             'Letisztult, mobilra optimalizált magyar film- és sorozatkezelő közvetlen Videa feloldással és Chromecast / Android TV átküldéssel.',
           theme_color: '#0A0B0E',
@@ -47,7 +49,7 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,woff,woff2}'],
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
@@ -82,7 +84,7 @@ export default defineConfig(() => {
         },
         devOptions: {
           enabled: true,
-          type: 'module',
+          type: 'classic',
           navigateFallback: 'index.html',
         },
       }),

@@ -49,7 +49,7 @@ function shouldUseNativeDirect(): boolean {
   return false;
 }
 
-function getApiBase(): string {
+export function getApiBase(): string {
   const custom = getCustomApiBase();
   if (custom) return custom;
 

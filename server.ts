@@ -21,6 +21,7 @@ import {
   resolveSorozatokMediaVideo,
   searchSorozatokCatalog,
 } from './server/sorozatokScraper';
+import { registerCastBridgeRoutes } from './server/castBridge';
 import type { ContentSource, SortOption } from './src/types';
 
 const ALLOWED_PROXY_HOST_SUFFIXES = [
@@ -41,6 +42,7 @@ const ALLOWED_PROXY_HOST_SUFFIXES = [
   'vidara.so',
   'vabiou.com',
   'voe.sx',
+  'filemoon.to',
 ];
 
 function parseSource(raw: unknown): ContentSource {
@@ -92,10 +94,10 @@ async function startServer() {
 
   app.use(express.json());
 
-  // CORS for Capacitor Android WebView & Chromecast Default Media Receiver
+  // CORS for Capacitor WebView, LAN PWA clients & Chromecast Default Media Receiver
   app.use('/api', (req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Range, Content-Type');
     res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges, Content-Type');
     if (req.method === 'OPTIONS') {
@@ -108,6 +110,8 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, app: 'JobbMintATv' });
   });
+
+  registerCastBridgeRoutes(app, PORT);
 
   app.get('/api/genres', (req, res) => {
     const source = parseSource(req.query.source);
@@ -365,6 +369,12 @@ async function startServer() {
           ? 'https://vkvideo.ru/'
           : parsed.hostname.includes('ok')
           ? 'https://ok.ru/'
+          : parsed.hostname.includes('voe.')
+          ? 'https://voe.sx/'
+          : parsed.hostname.includes('filemoon')
+          ? 'https://filemoon.to/'
+          : parsed.hostname.includes('sorozatok')
+          ? 'https://sorozatok.net/'
           : 'https://jobbmintatv.pro/',
       };
       if (req.headers.range) {

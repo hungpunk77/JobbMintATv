@@ -509,7 +509,21 @@ export async function resolveSorozatokMediaVideoCore(
     throw new Error('Nem található videó beágyazás ezen az epizódlapon.');
   }
 
-  const embedHtml = await fetchHtml(ctx, embedPhpUrl, watchUrl);
+  const embedRes = await ctx.fetchHttp(embedPhpUrl, {
+    headers: {
+      ...REQUEST_HEADERS,
+      Referer: watchUrl,
+    },
+    timeoutMs: 12000,
+  });
+  if (!embedRes.ok) {
+    throw new Error(`Sorozatok.net hiba (${embedRes.status}) a beágyazási lapnál.`);
+  }
+  const embedCookies = embedRes.setCookies
+    .map((c) => c.split(';')[0])
+    .filter(Boolean)
+    .join('; ');
+  const embedHtml = decodeHtml(embedRes.bytes);
   const $e = cheerio.load(embedHtml);
   const goHref =
     $e('a[href*="go.php"]').first().attr('href') ||
@@ -522,6 +536,7 @@ export async function resolveSorozatokMediaVideoCore(
       headers: {
         ...REQUEST_HEADERS,
         Referer: embedPhpUrl,
+        ...(embedCookies ? { Cookie: embedCookies } : {}),
       },
       timeoutMs: 12000,
       manualRedirect: true,
@@ -530,6 +545,15 @@ export async function resolveSorozatokMediaVideoCore(
       targetHostUrl = new URL(goRes.location, goUrl).toString();
     } else if (goRes.finalUrl && !goRes.finalUrl.includes('go.php')) {
       targetHostUrl = goRes.finalUrl;
+    } else if (goRes.bytes.length > 0) {
+      const goHtml = decodeHtml(goRes.bytes);
+      const metaOrJsRedir =
+        goHtml.match(/http-equiv=["']refresh["'][^>]+url=([^"'\s>]+)/i)?.[1] ||
+        goHtml.match(/(?:window\.)?location(?:\.href\s*=\s*|\.replace\s*\()\s*['"](https?:\/\/[^'"]+)['"]/i)?.[1] ||
+        cheerio.load(goHtml)('iframe[src]').first().attr('src');
+      if (metaOrJsRedir) {
+        targetHostUrl = new URL(metaOrJsRedir.trim(), goUrl).toString();
+      }
     }
   }
 
@@ -537,7 +561,7 @@ export async function resolveSorozatokMediaVideoCore(
   if (!targetHostUrl) {
     const directIframe = $e('iframe[src]').first().attr('src');
     if (directIframe) {
-      targetHostUrl = directIframe.startsWith('//') ? `https:${directIframe}` : directIframe;
+      targetHostUrl = new URL(directIframe.trim(), embedPhpUrl).toString();
     }
   }
 

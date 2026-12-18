@@ -1344,6 +1344,10 @@ export async function extractStreambotStreamsCore(
     }
 
     if (!res.ok) return null;
+    const landingCookies = res.setCookies
+      .map((c) => c.split(';')[0])
+      .filter(Boolean)
+      .join('; ');
     const html = decodeUtf8(res.bytes);
     const decodedBlocks = decodeHunterBlocks(html);
     const corpus = `${decodedBlocks.join('\n')}\n${html}`;
@@ -1362,6 +1366,7 @@ export async function extractStreambotStreamsCore(
           'Sec-Fetch-Dest': 'iframe',
           'Sec-Fetch-Mode': 'navigate',
           'Sec-Fetch-Site': 'same-origin',
+          ...(landingCookies ? { Cookie: landingCookies } : {}),
         },
         timeoutMs: 10000,
         manualRedirect: true,
@@ -1376,13 +1381,14 @@ export async function extractStreambotStreamsCore(
       ) {
         // Native httpFetch follows 302 even if the final VOE page returns HTTP 403 DDoS-Guard
         nextTarget = normalizeUrl(vpRes.finalUrl);
-      } else if (vpRes.ok) {
+      } else if (vpRes.bytes.length > 0) {
         const vpHtml = decodeUtf8(vpRes.bytes);
         const vpRedir =
-          vpHtml.match(/<iframe[^>]+src=["'](https?:\/\/[^"']+)["']/i)?.[1] ||
-          vpHtml.match(/(?:window\.)?location(?:\.href\s*=\s*|\.replace\s*\()\s*['"](https?:\/\/[^'"]+)['"]/i)?.[1];
+          vpHtml.match(/http-equiv=["']refresh["'][^>]+url=([^"'\s>]+)/i)?.[1] ||
+          vpHtml.match(/<iframe[^>]+src=["']([^"']+)["']/i)?.[1] ||
+          vpHtml.match(/(?:window\.)?location(?:\.href\s*=\s*|\.replace\s*\()\s*['"]([^'"]+)['"]/i)?.[1];
         if (vpRedir) {
-          nextTarget = normalizeUrl(vpRedir);
+          nextTarget = normalizeUrl(new URL(vpRedir.trim(), vpUrl).toString());
         }
       }
     }
@@ -1390,9 +1396,9 @@ export async function extractStreambotStreamsCore(
     if (!nextTarget) {
       const iframeMatch = decodedBlocks
         .join('\n')
-        .match(/<iframe[^>]+src=["'](https?:\/\/[^"']+)["']/i);
+        .match(/<iframe[^>]+src=["']([^"']+)["']/i);
       if (iframeMatch?.[1] && !iframeMatch[1].includes('videoplayback.php')) {
-        nextTarget = normalizeUrl(iframeMatch[1]);
+        nextTarget = normalizeUrl(new URL(iframeMatch[1].trim(), resolvedLanding).toString());
       }
     }
 

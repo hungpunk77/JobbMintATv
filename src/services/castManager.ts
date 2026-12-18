@@ -1,11 +1,12 @@
 import type {
   CastSessionState,
   ContentSource,
+  LanCastDevice,
   LastDroppedCast,
   MediaType,
   VideoSource,
 } from '../types';
-import { fetchMediaDetail, fetchSeasonEpisodes, resolveVideoStream } from './api';
+import { fetchMediaDetail, fetchSeasonEpisodes, getApiBase, resolveVideoStream } from './api';
 import {
   loadAutoPlayNext,
   loadLastCastSnapshot,
@@ -142,6 +143,7 @@ declare global {
           }) => Promise<{ connected: boolean; deviceName?: string; dialLaunched?: boolean }>;
           extractAndCastEmbed?: (opts: {
             embedUrl: string;
+            referer?: string;
             title: string;
             subtitle?: string;
             posterUrl?: string;
@@ -152,6 +154,7 @@ declare global {
           }) => Promise<{ connected: boolean; deviceName?: string }>;
           extractEmbedStream?: (opts: {
             embedUrl: string;
+            referer?: string;
           }) => Promise<{ url: string; mimeType: string }>;
           openExternalPlayer: (opts: { url: string; title: string; mimeType: string }) => Promise<void>;
           openExternalUrl?: (opts: { url: string; packageName?: string }) => Promise<void>;
@@ -185,6 +188,7 @@ declare global {
             body?: string;
             timeoutMs?: number;
             forceIpv4?: boolean;
+            manualRedirect?: boolean;
           }) => Promise<{
             status: number;
             ok: boolean;
@@ -193,6 +197,7 @@ declare global {
             bodyBase64: string;
             setCookies?: string[];
             finalUrl?: string;
+            location?: string;
           }>;
           exitApp?: () => Promise<void>;
         };
@@ -232,12 +237,16 @@ class CastManager {
     posterUrl: undefined,
     statusNotice: null,
     lastDroppedCast: null,
+    lanCastAvailable: false,
+    lanDevices: [],
+    lanScanning: false,
     pendingAutoNext: null,
   };
   private initialized = false;
   private pollTimer: number | null = null;
   private noticeTimer: number | null = null;
   private autoNextTimer: number | null = null;
+  private lanCastActive = false;
 
   private activeCastJob: ActiveCastJob | null = null;
   private lastValidTime = 0;
@@ -300,12 +309,6 @@ class CastManager {
       typeof window !== 'undefined' &&
         window.Capacitor?.isNativePlatform?.() &&
         window.Capacitor?.Plugins?.JobbMintaCast
-    );
-  }
-
-  isIOS(): boolean {
-    return Boolean(
-      typeof window !== 'undefined' && window.Capacitor?.getPlatform?.() === 'ios'
     );
   }
 
@@ -399,6 +402,263 @@ class CastManager {
         if (isAvailable) {
           setupCastFramework();
         }
+      };
+    }
+
+    // Check if running against a self-hosted home LAN server (e.g. Arch Linux) with Chromecast bridge
+    if (!window.Capacitor?.isNativePlatform?.()) {
+      void this.probeLanCastOnStartup();
+    }
+  }
+
+  private async probeLanCastOnStartup() {
+    try {
+      const devices = await this.refreshLanDevices(false);
+      if (!this.state.lanCastAvailable) return;
+      const base = getApiBase();
+      const res = await fetch(`${base}/api/cast/status`, {
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!res.ok) return;
+      const status = (await res.json()) as {
+        connected?: boolean;
+        deviceName?: string;
+        playerState?: 'IDLE' | 'PLAYING' | 'PAUSED' | 'BUFFERING';
+        currentTime?: number;
+        duration?: number;
+        volume?: number;
+        muted?: boolean;
+        mediaTitle?: string;
+        posterUrl?: string;
+      };
+      if (status?.connected && status.playerState && status.playerState !== 'IDLE') {
+        this.lanCastActive = true;
+        this.state.connected = true;
+        this.state.deviceName = status.deviceName || devices[0]?.name || 'Chromecast';
+        this.state.playerState = status.playerState;
+        if (status.mediaTitle) this.state.mediaTitle = status.mediaTitle;
+        if (status.posterUrl) this.state.posterUrl = status.posterUrl;
+        if (typeof status.currentTime === 'number' && status.currentTime > 0) {
+          this.lastValidTime = status.currentTime;
+          this.state.currentTime = status.currentTime;
+        }
+        if (typeof status.duration === 'number') this.state.duration = status.duration;
+        if (typeof status.volume === 'number') this.state.volume = status.volume;
+        if (typeof status.muted === 'boolean') this.state.muted = status.muted;
+        this.startPolling();
+        this.emit();
+      }
+    } catch {
+      // ignore on cloud hosts or offline state
+    }
+  }
+
+  async refreshLanDevices(force = false): Promise<LanCastDevice[]> {
+    if (typeof window === 'undefined' || window.Capacitor?.isNativePlatform?.()) {
+      return [];
+    }
+    this.state.lanScanning = true;
+    this.emit();
+    try {
+      const base = getApiBase();
+      const res = await fetch(`${base}/api/cast/devices${force ? '?refresh=1' : ''}`, {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) {
+        this.state.lanCastAvailable = false;
+        this.state.lanDevices = [];
+        return [];
+      }
+      const data = (await res.json()) as {
+        available?: boolean;
+        devices?: LanCastDevice[];
+      };
+      const available = Boolean(data.available);
+      const devices = Array.isArray(data.devices) ? data.devices : [];
+      this.state.lanCastAvailable = available;
+      this.state.lanDevices = devices;
+      if (available) {
+        this.state.available = true;
+      }
+      return devices;
+    } catch {
+      this.state.lanCastAvailable = false;
+      this.state.lanDevices = [];
+      return [];
+    } finally {
+      this.state.lanScanning = false;
+      this.emit();
+    }
+  }
+
+  async addLanDeviceByIp(
+    ip: string
+  ): Promise<{ ok: boolean; device?: LanCastDevice; message: string }> {
+    const clean = ip.trim();
+    if (!clean) {
+      return { ok: false, message: 'Adj meg egy helyi Wi-Fi IP-címet (pl. 192.168.1.50).' };
+    }
+    try {
+      const base = getApiBase();
+      const res = await fetch(`${base}/api/cast/probe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ip: clean }),
+        signal: AbortSignal.timeout(5000),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        device?: LanCastDevice;
+        probed?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.device) {
+        return {
+          ok: false,
+          message: data.error || 'Nem sikerült hozzáadni a Chromecast eszközt.',
+        };
+      }
+      const prev = this.state.lanDevices || [];
+      const next = [...prev.filter((d) => d.host !== data.device!.host), data.device].sort((a, b) =>
+        a.name.localeCompare(b.name, 'hu')
+      );
+      this.state.lanCastAvailable = true;
+      this.state.lanDevices = next;
+      this.state.available = true;
+      this.emit();
+      return {
+        ok: true,
+        device: data.device,
+        message: data.probed
+          ? `Megtalálva: ${data.device.name}`
+          : `Hozzáadva IP alapján: ${data.device.name}`,
+      };
+    } catch {
+      return { ok: false, message: 'Hiba a szerver elérésekor.' };
+    }
+  }
+
+  async castToLanDevice(params: {
+    device: LanCastDevice;
+    source: VideoSource;
+    title: string;
+    subtitle?: string;
+    posterUrl?: string;
+    startPosition?: number;
+    durationSeconds?: number;
+    mediaContext?: CastMediaContext;
+  }): Promise<{ ok: boolean; message: string }> {
+    const streamUrl = params.source.proxyUrl || params.source.url;
+    const absolutePoster = params.posterUrl
+      ? params.posterUrl.startsWith('http')
+        ? params.posterUrl
+        : new URL(params.posterUrl, window.location.origin).toString()
+      : undefined;
+
+    this.clearAutoNextTimers();
+    this.explicitlyStopped = false;
+    this.markedWatchedForCurrent = false;
+    this.lastValidTime = Math.max(0, Math.floor(params.startPosition || 0));
+
+    this.activeCastJob = {
+      kind: 'source',
+      slug: params.mediaContext?.slug,
+      sourceName: params.mediaContext?.source,
+      mediaType: params.mediaContext?.mediaType,
+      season: params.mediaContext?.season,
+      episode: params.mediaContext?.episode,
+      totalSeasons: params.mediaContext?.totalSeasons,
+      title: params.title,
+      subtitle: params.subtitle,
+      posterUrl: absolutePoster,
+      durationSeconds: params.durationSeconds,
+      source: params.source,
+      allSources: params.mediaContext?.allSources || [params.source],
+    };
+
+    this.state.quality = params.source.quality;
+    this.state.mediaTitle = params.title;
+    this.state.posterUrl = absolutePoster;
+    this.state.slug = params.mediaContext?.slug;
+    this.state.mediaType = params.mediaContext?.mediaType;
+    this.state.season = params.mediaContext?.season;
+    this.state.episode = params.mediaContext?.episode;
+    this.state.currentTime = this.lastValidTime;
+    if (params.durationSeconds && params.durationSeconds > 0) {
+      this.state.duration = Math.floor(params.durationSeconds);
+    }
+    this.state.connecting = true;
+    this.emit();
+
+    try {
+      const base = getApiBase();
+      const res = await fetch(`${base}/api/cast/load`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          host: params.device.host,
+          port: params.device.port,
+          deviceName: params.device.name,
+          url: streamUrl,
+          title: params.title,
+          subtitle: params.subtitle,
+          posterUrl: absolutePoster,
+          mimeType: params.source.mimeType || 'video/mp4',
+          positionSeconds: this.lastValidTime,
+          durationSeconds: params.durationSeconds || 0,
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        status?: {
+          deviceName?: string;
+          playerState?: 'IDLE' | 'PLAYING' | 'PAUSED' | 'BUFFERING';
+          duration?: number;
+          volume?: number;
+          muted?: boolean;
+        };
+      };
+      if (!res.ok || !data.ok) {
+        this.lanCastActive = false;
+        this.state.connecting = false;
+        this.state.connected = false;
+        this.state.playerState = 'IDLE';
+        this.emit();
+        return {
+          ok: false,
+          message: data.error || 'Nem sikerült elindítani a videót a Chromecaston.',
+        };
+      }
+
+      this.lanCastActive = true;
+      this.state.connecting = false;
+      this.state.connected = true;
+      this.state.deviceName = data.status?.deviceName || params.device.name;
+      this.state.playerState = data.status?.playerState || 'PLAYING';
+      if (typeof data.status?.duration === 'number' && data.status.duration > 0) {
+        this.state.duration = data.status.duration;
+      }
+      if (typeof data.status?.volume === 'number') this.state.volume = data.status.volume;
+      if (typeof data.status?.muted === 'boolean') this.state.muted = data.status.muted;
+      this.state.lastDroppedCast = null;
+      saveLastCastSnapshot(null);
+      this.updateMediaSessionForCast();
+      this.startPolling();
+      this.emit();
+      return {
+        ok: true,
+        message: `Elindítva a háttérben: ${this.state.deviceName} (${params.source.quality}). A telefont nyugodtan lezárhatod!`,
+      };
+    } catch (err) {
+      this.lanCastActive = false;
+      this.state.connecting = false;
+      this.state.connected = false;
+      this.state.playerState = 'IDLE';
+      this.emit();
+      return {
+        ok: false,
+        message: (err as Error).message || 'Nem sikerült elérni az otthoni Cast szervert.',
       };
     }
   }
@@ -1138,6 +1398,69 @@ class CastManager {
         return;
       }
 
+      if (this.lanCastActive) {
+        try {
+          const base = getApiBase();
+          const res = await fetch(`${base}/api/cast/status`, {
+            signal: AbortSignal.timeout(4000),
+          });
+          if (!res.ok) return;
+          const status = (await res.json()) as {
+            connected?: boolean;
+            deviceName?: string;
+            playerState?: 'IDLE' | 'PLAYING' | 'PAUSED' | 'BUFFERING';
+            idleReason?: 'NONE' | 'FINISHED' | 'CANCELED' | 'INTERRUPTED' | 'ERROR';
+            currentTime?: number;
+            duration?: number;
+            volume?: number;
+            muted?: boolean;
+          };
+          if (!status.connected) {
+            this.lanCastActive = false;
+            this.state.connected = false;
+            this.state.deviceName = null;
+            this.state.playerState = 'IDLE';
+            this.stopPolling();
+            this.emit();
+            return;
+          }
+          this.state.connected = true;
+          if (status.deviceName) this.state.deviceName = status.deviceName;
+          if (status.playerState) this.state.playerState = status.playerState;
+          if (typeof status.duration === 'number' && status.duration > 0) {
+            this.state.duration = status.duration;
+          }
+          if (typeof status.volume === 'number') this.state.volume = status.volume;
+          if (typeof status.muted === 'boolean') this.state.muted = status.muted;
+          if (status.playerState !== 'IDLE') {
+            if (typeof status.currentTime === 'number' && status.currentTime > 0) {
+              this.lastValidTime = status.currentTime;
+              this.state.currentTime = status.currentTime;
+            }
+            if (
+              !this.markedWatchedForCurrent &&
+              this.state.duration > 30 &&
+              this.lastValidTime / this.state.duration >= 0.85
+            ) {
+              this.saveProgressFromCast(true, true, this.lastValidTime);
+            } else {
+              this.saveProgressFromCast(status.playerState === 'PAUSED', false);
+            }
+          } else if (status.idleReason === 'FINISHED') {
+            this.handlePlaybackFinished();
+            return;
+          } else if (status.idleReason === 'CANCELED') {
+            this.saveProgressFromCast(true, false, this.lastValidTime);
+            this.explicitlyStopped = true;
+            this.state.playerState = 'IDLE';
+          }
+          this.emit();
+        } catch {
+          // ignore transient poll errors
+        }
+        return;
+      }
+
       // Web Cast Sender SDK polling
       try {
         const session = window.cast?.framework?.CastContext?.getInstance()?.getCurrentSession();
@@ -1680,7 +2003,7 @@ class CastManager {
       return {
         ok: false,
         message:
-          'A külső tárhelyről (pl. VOE) történő automatikus TV-stream kinyerés a JobbMintATv Android APK-ban érhető el.',
+          'A külső tárhelyről (pl. VOE / Filemoon) történő automatikus TV-stream kinyerés a JobbMintATv Android alkalmazásban (APK) érhető el.',
       };
     }
 
@@ -1724,8 +2047,13 @@ class CastManager {
     this.emit();
 
     try {
+      const embedReferer =
+        params.mediaContext?.source === 'sorozatok'
+          ? 'https://sorozatok.net/'
+          : 'https://jobbmintatv.pro/';
       const res = await plugin.extractAndCastEmbed({
         embedUrl: params.embedUrl,
+        referer: embedReferer,
         title: params.title,
         subtitle: params.subtitle,
         posterUrl: absolutePoster,
@@ -1766,6 +2094,21 @@ class CastManager {
 
   togglePlayPause() {
     const nextAction = this.state.playerState === 'PLAYING' ? 'pause' : 'play';
+    if (this.lanCastActive) {
+      const base = getApiBase();
+      fetch(`${base}/api/cast/control`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: nextAction }),
+      }).catch(() => {});
+      this.state.playerState = nextAction === 'play' ? 'PLAYING' : 'PAUSED';
+      if (nextAction === 'pause') {
+        this.saveProgressFromCast(true);
+      }
+      this.emit();
+      return;
+    }
+
     if (window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.JobbMintaCast) {
       window.Capacitor.Plugins.JobbMintaCast.control({ action: nextAction }).catch(() => {});
       this.state.playerState = nextAction === 'play' ? 'PLAYING' : 'PAUSED';
@@ -1797,6 +2140,17 @@ class CastManager {
     this.lastValidTime = target;
     this.state.currentTime = target;
     this.saveProgressFromCast(true, false, target);
+    if (this.lanCastActive) {
+      const base = getApiBase();
+      fetch(`${base}/api/cast/control`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'seek', positionSeconds: target }),
+      }).catch(() => {});
+      this.emit();
+      return;
+    }
+
     if (window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.JobbMintaCast) {
       window.Capacitor.Plugins.JobbMintaCast.control({
         action: 'seek',
@@ -1833,6 +2187,16 @@ class CastManager {
     }
     this.emit();
 
+    if (this.lanCastActive) {
+      const base = getApiBase();
+      fetch(`${base}/api/cast/control`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'volume', volume: clamped }),
+      }).catch(() => {});
+      return;
+    }
+
     if (window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.JobbMintaCast) {
       window.Capacitor.Plugins.JobbMintaCast.control({
         action: 'volume',
@@ -1854,6 +2218,16 @@ class CastManager {
     const nextMuted = !this.state.muted;
     this.state.muted = nextMuted;
     this.emit();
+
+    if (this.lanCastActive) {
+      const base = getApiBase();
+      fetch(`${base}/api/cast/control`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'mute', muted: nextMuted }),
+      }).catch(() => {});
+      return;
+    }
 
     if (window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.JobbMintaCast) {
       window.Capacitor.Plugins.JobbMintaCast.control({
@@ -1878,6 +2252,22 @@ class CastManager {
     this.state.lastDroppedCast = null;
     this.state.statusNotice = null;
     saveLastCastSnapshot(null);
+
+    if (this.lanCastActive) {
+      const base = getApiBase();
+      fetch(`${base}/api/cast/control`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'stop' }),
+      }).catch(() => {});
+      this.lanCastActive = false;
+      this.state.connected = false;
+      this.state.deviceName = null;
+      this.state.playerState = 'IDLE';
+      this.stopPolling();
+      this.emit();
+      return;
+    }
 
     if (window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.JobbMintaCast) {
       window.Capacitor.Plugins.JobbMintaCast.control({ action: 'stop' }).catch(() => {});
@@ -1922,7 +2312,7 @@ class CastManager {
       try {
         await plugin.openExternalUrl({
           url: watchUrl,
-          packageName: this.isIOS() ? undefined : 'com.google.android.youtube',
+          packageName: 'com.google.android.youtube',
         });
         return true;
       } catch {

@@ -106,6 +106,14 @@ export interface LastDroppedCast {
   reason?: string;
 }
 
+export interface LanCastDevice {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  model?: string;
+}
+
 export interface CastSessionState {
   available: boolean;
   connected: boolean;
@@ -126,6 +134,9 @@ export interface CastSessionState {
   episode?: number;
   statusNotice?: string | null;
   lastDroppedCast?: LastDroppedCast | null;
+  lanCastAvailable?: boolean;
+  lanDevices?: LanCastDevice[];
+  lanScanning?: boolean;
   pendingAutoNext?: {
     season: number;
     episode: number;

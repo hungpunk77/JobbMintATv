@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { castManager, type CastMediaContext } from '../services/castManager';
 import { loadPreferredQuality, savePreferredQuality } from '../services/storage';
-import type { CastSessionState, ResolvedVideo, VideoSource } from '../types';
+import type { CastSessionState, LanCastDevice, ResolvedVideo, VideoSource } from '../types';
 
 interface CastDialogProps {
   open: boolean;
@@ -56,6 +56,15 @@ function pickDefaultTvSource(sources: VideoSource[], preferredQuality: string): 
   return bestMp4 || sources.find((s) => !s.mimeType.includes('webm')) || sources[0];
 }
 
+function toAbsoluteStreamUrl(rawUrl: string): string {
+  if (!rawUrl) return '';
+  try {
+    return new URL(rawUrl, window.location.origin).href;
+  } catch {
+    return rawUrl;
+  }
+}
+
 export function CastDialog({
   open,
   onClose,
@@ -74,6 +83,8 @@ export function CastDialog({
   const [ytCastFailed, setYtCastFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [startFromZero, setStartFromZero] = useState(false);
+  const [manualIp, setManualIp] = useState('');
+  const [probingIp, setProbingIp] = useState(false);
 
   useEffect(() => castManager.subscribe(setCastState), []);
 
@@ -82,6 +93,12 @@ export function CastDialog({
     setStatusMsg(null);
     setStartFromZero(false);
   }, [open, resolvedVideo?.embedUrl, resolvedVideo?.trailerYoutubeId, startPosition]);
+
+  useEffect(() => {
+    if (open && !castManager.isNativeAndroid()) {
+      void castManager.refreshLanDevices(false);
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!resolvedVideo?.sources.length) return;
@@ -125,10 +142,41 @@ export function CastDialog({
     setStatusMsg(res.message);
   };
 
-  const handleCopyUrl = async () => {
+  const handleCastToLanDevice = async (device: LanCastDevice) => {
     if (!activeSource) return;
+    setStatusMsg(`Csatlakozás és indítás: ${device.name}...`);
+    const res = await castManager.castToLanDevice({
+      device,
+      source: activeSource,
+      title,
+      subtitle,
+      posterUrl: posterUrl || resolvedVideo?.posterUrl,
+      startPosition: effectiveStartPosition,
+      durationSeconds: resolvedVideo?.durationSeconds,
+      mediaContext: {
+        ...mediaContext,
+        allSources: sources,
+      },
+    });
+    setStatusMsg(res.message);
+  };
+
+  const handleAddManualIp = async () => {
+    if (!manualIp.trim()) return;
+    setProbingIp(true);
+    const res = await castManager.addLanDeviceByIp(manualIp);
+    setProbingIp(false);
+    setStatusMsg(res.message);
+    if (res.ok) {
+      setManualIp('');
+    }
+  };
+
+  const handleCopyUrl = async (overrideUrl?: string) => {
+    const target = overrideUrl || activeSource?.url;
+    if (!target) return;
     try {
-      await navigator.clipboard.writeText(activeSource.url);
+      await navigator.clipboard.writeText(toAbsoluteStreamUrl(target));
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -378,68 +426,134 @@ export function CastDialog({
               )}
 
               <div className="space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleCastNow(false)}
-                  disabled={castState.connecting}
-                  className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--app-accent)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--app-accent-hover)] disabled:opacity-60"
-                >
-                  {castState.connecting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Cast className="h-4 w-4" />
-                  )}
-                  <span>
-                    {castState.connected
-                      ? `Újraküldés erre: ${castState.deviceName} (${activeSource?.quality})`
-                      : effectiveStartPosition > 15
-                      ? `Folytatás TV-n: ${formatTime(effectiveStartPosition)} (${activeSource?.quality})`
-                      : `Átküldés Chromecast / Android TV-re (${activeSource?.quality})`}
-                  </span>
-                </button>
+                {castState.lanCastAvailable && !castManager.isNativeAndroid() && activeSource ? (
+                  <div className="space-y-3">
+                    <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-100">
+                      <strong>Otthoni Cast-híd aktív</strong> — válassz TV-t, és a film a háttérben elindul (a telefont ki is kapcsolhatod).
+                    </div>
 
-                {castState.connected && (
-                  <button
-                    type="button"
-                    onClick={() => handleCastNow(true)}
-                    disabled={castState.connecting}
-                    className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/[0.1] bg-[var(--app-surface-2)] px-4 text-xs font-medium text-[#D1D5DB] hover:bg-white/[0.1] hover:text-white disabled:opacity-60"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    <span>Másik TV kiválasztása / újracsatlakozás</span>
-                  </button>
-                )}
+                    <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
+                      <span className="font-medium text-white">Elérhető Chromecast / TV eszközök</span>
+                      <button
+                        type="button"
+                        onClick={() => castManager.refreshLanDevices(true)}
+                        disabled={castState.lanScanning}
+                        className="inline-flex items-center gap-1 font-medium text-[var(--app-accent)] hover:underline disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${castState.lanScanning ? 'animate-spin' : ''}`} />
+                        <span>Frissítés</span>
+                      </button>
+                    </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => activeSource && castManager.openExternalAndroidPlayer(activeSource, title)}
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-[var(--app-surface-2)] px-3 text-xs font-medium text-white hover:bg-white/[0.1]"
-                  >
-                    <ExternalLink className="h-4 w-4 shrink-0" />
-                    <span className="truncate">
-                      {castManager.isIOS() ? 'Natív iOS / AirPlay lejátszó' : 'Külső Android lejátszó'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleCopyUrl}
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-[var(--app-surface-2)] px-3 text-xs font-medium text-white hover:bg-white/[0.1]"
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                        <span>Másolva</span>
-                      </>
+                    {(castState.lanDevices || []).length > 0 ? (
+                      <div className="space-y-2">
+                        {(castState.lanDevices || []).map((dev) => (
+                          <button
+                            key={`${dev.host}:${dev.port}`}
+                            type="button"
+                            disabled={castState.connecting}
+                            onClick={() => handleCastToLanDevice(dev)}
+                            className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-white/[0.1] bg-[var(--app-surface-2)] px-3.5 py-2.5 text-left transition-colors hover:border-[var(--app-accent)] hover:bg-[var(--app-accent)]/15 disabled:opacity-60"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Tv className="h-5 w-5 text-[var(--app-accent)] shrink-0" />
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-semibold text-white">{dev.name}</p>
+                                <p className="truncate text-[11px] text-[#9CA3AF] tabular-nums">
+                                  {dev.host}{dev.model ? ` · ${dev.model}` : ''}
+                                </p>
+                              </div>
+                            </div>
+                            {castState.connecting ? (
+                              <Loader2 className="h-4 w-4 animate-spin text-[var(--app-accent)] shrink-0" />
+                            ) : (
+                              <span className="shrink-0 rounded-lg bg-[var(--app-accent)] px-2.5 py-1 text-xs font-semibold text-white">
+                                Küldés
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
                     ) : (
-                      <>
-                        <Copy className="h-4 w-4 shrink-0" />
-                        <span>Stream link másolása</span>
-                      </>
+                      <p className="rounded-xl border border-white/[0.08] bg-[var(--app-bg)] px-3.5 py-2.5 text-xs text-[#9CA3AF]">
+                        {castState.lanScanning
+                          ? 'Chromecast eszközök keresése a helyi Wi-Fi-n...'
+                          : 'Nem találtam automatikusan TV-t. Add meg lent a Chromecast helyi IP-címét (pl. 192.168.1.50), vagy ellenőrizd a tűzfalat (UDP 5353)!'}
+                      </p>
                     )}
-                  </button>
-                </div>
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={manualIp}
+                        onChange={(e) => setManualIp(e.target.value)}
+                        placeholder="Chromecast IP (pl. 192.168.1.50)"
+                        className="h-11 flex-1 min-w-0 rounded-xl border border-white/[0.1] bg-[var(--app-bg)] px-3 text-base sm:text-xs text-white placeholder-[#6B7280] focus:border-[var(--app-accent)] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={probingIp || !manualIp.trim()}
+                        onClick={handleAddManualIp}
+                        className="flex h-11 shrink-0 items-center justify-center rounded-xl border border-white/[0.12] bg-[var(--app-surface-2)] px-3.5 text-xs font-semibold text-white hover:bg-white/[0.1] disabled:opacity-50"
+                      >
+                        {probingIp ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Hozzáadás'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleCastNow(false)}
+                      disabled={castState.connecting}
+                      className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--app-accent)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--app-accent-hover)] disabled:opacity-60"
+                    >
+                      {castState.connecting ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Cast className="h-4 w-4" />
+                      )}
+                      <span>
+                        {castState.connected
+                          ? `Újraküldés erre: ${castState.deviceName} (${activeSource?.quality})`
+                          : effectiveStartPosition > 15
+                          ? `Folytatás TV-n: ${formatTime(effectiveStartPosition)} (${activeSource?.quality})`
+                          : `Átküldés Chromecast / Android TV-re (${activeSource?.quality})`}
+                      </span>
+                    </button>
+
+                    {castState.connected && (
+                      <button
+                        type="button"
+                        onClick={() => handleCastNow(true)}
+                        disabled={castState.connecting}
+                        className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/[0.1] bg-[var(--app-surface-2)] px-4 text-xs font-medium text-[#D1D5DB] hover:bg-white/[0.1] hover:text-white disabled:opacity-60"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>Másik TV kiválasztása / újracsatlakozás</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleCopyUrl()}
+                      className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-[var(--app-surface-2)] px-3 text-xs font-medium text-white hover:bg-white/[0.1]"
+                    >
+                      {copied ? (
+                        <>
+                          <Check className="h-4 w-4 text-emerald-400 shrink-0" />
+                          <span>Másolva</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-4 w-4 shrink-0" />
+                          <span>Stream link másolása</span>
+                        </>
+                      )}
+                    </button>
+                  </>
+                )}
               </div>
             </>
           ) : !title || title === 'TV Átküldés' ? (
@@ -518,7 +632,7 @@ export function CastDialog({
                         Ez a videó <strong>YouTube</strong> beágyazással érhető el. A böngészős Google Cast nem tud közvetlenül YouTube-ot átküldeni saját alkalmazás nélkül, viszont:
                       </p>
                       <ul className="list-disc pl-4 space-y-1 text-xs text-[#9CA3AF]">
-                        <li>A <strong>JobbMintATv mobilalkalmazás (Android / iOS)</strong> közvetlenül átküldi a TV-re a YouTube app megnyitása nélkül.</li>
+                        <li>A <strong>JobbMintATv Android alkalmazás</strong> közvetlenül átküldi a TV-re a YouTube app megnyitása nélkül.</li>
                         <li>Böngészőből a beépített lejátszójában azonnal nézhető, vagy Chrome asztali menüből („Átküldés…”) a teljes lap is TV-re tehető.</li>
                       </ul>
                       {ytId && (
@@ -542,14 +656,14 @@ export function CastDialog({
               {castManager.isNativeAndroid() ? (
                 <>
                   <p>
-                    Ez a videó külső beágyazott lejátszóban van (pl. VOE). Az alkalmazás a saját hálózatodon keresztül megpróbálja kinyerni a közvetlen streamet és átküldeni a TV-re:
+                    Ez a videó külső beágyazott lejátszóban van (pl. VOE / Filemoon). Az alkalmazás a saját hálózatodon keresztül megpróbálja kinyerni a közvetlen streamet és külső app nélkül átküldeni a TV-re:
                   </p>
                   <button
                     type="button"
                     disabled={castState.connecting}
                     onClick={async () => {
                       if (!resolvedVideo.embedUrl) return;
-                      setStatusMsg('Videófolyam kinyerése a külső lejátszóból (ez eltarthat 5-15 másodpercig)...');
+                      setStatusMsg('Videófolyam kinyerése a külső lejátszóból (ez eltarthat 5-25 másodpercig)...');
                       const res = await castManager.castEmbed({
                         embedUrl: resolvedVideo.embedUrl,
                         title,
@@ -572,15 +686,51 @@ export function CastDialog({
                   </button>
                 </>
               ) : (
-                <p>
-                  Ez a rész külső beágyazott tárhelyen van ({(() => {
-                    try {
-                      return new URL(resolvedVideo.embedUrl).hostname;
-                    } catch {
-                      return 'külső oldal';
-                    }
-                  })()}), amely szerveroldali botvédelmet használ. A beépített lejátszóban megnézheted, közvetlen TV-re küldéshez pedig a <strong>JobbMintATv mobilapp (Android / iOS)</strong> automatikus beágyazás-kinyerőjét használd.
-                </p>
+                <div className="space-y-3">
+                  <p>
+                    Ez a rész külső beágyazott weboldalon van (
+                    <strong>
+                      {(() => {
+                        try {
+                          return new URL(resolvedVideo.embedUrl).hostname;
+                        } catch {
+                          return 'külső oldal';
+                        }
+                      })()}
+                    </strong>
+                    ), amely botvédelemmel blokkolja a böngészős/szerveres kinyerést. Nyisd meg a <strong>JobbMintATv Android APK</strong> alkalmazásban — az a saját Wi-Fi-dről, a háttérben automatikusan kinyeri és átküldi a TV-re!
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <a
+                      href={resolvedVideo.embedUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-[var(--app-surface)] px-3 text-xs font-medium text-white hover:bg-white/[0.1]"
+                    >
+                      <ExternalLink className="h-4 w-4 shrink-0" />
+                      <span className="truncate">Megnyitás böngészőben</span>
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={() => handleCopyUrl(resolvedVideo.embedUrl)}
+                      className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-[var(--app-surface)] px-3 text-xs font-medium text-white hover:bg-white/[0.1]"
+                    >
+                      {copied ? (
+                        <>
+                          <Check className="h-4 w-4 text-emerald-400 shrink-0" />
+                          <span>Másolva</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-4 w-4 shrink-0" />
+                          <span>Link másolása</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
           ) : (

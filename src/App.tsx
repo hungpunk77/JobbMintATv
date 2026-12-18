@@ -504,7 +504,7 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen bg-[var(--app-bg)] text-[#F4F5F7] ${
+      className={`min-h-screen w-full overflow-x-clip bg-[var(--app-bg)] text-[#F4F5F7] ${
         showMiniBar ? 'pb-44 md:pb-28' : 'pb-20 md:pb-8'
       }`}
     >

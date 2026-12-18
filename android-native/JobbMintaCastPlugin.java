@@ -4,12 +4,16 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Message;
 import android.util.Base64;
+import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -1374,6 +1378,7 @@ public class JobbMintaCastPlugin extends Plugin {
     @SuppressLint("SetJavaScriptEnabled")
     private void extractStreamViaHiddenWebView(
         String embedUrl,
+        String referer,
         StreamCallback onFound,
         ErrorCallback onError
     ) {
@@ -1419,16 +1424,86 @@ public class JobbMintaCastPlugin extends Plugin {
                 WebView wv = new WebView(getContext());
                 webViewHolder[0] = wv;
                 wv.setBackgroundColor(Color.TRANSPARENT);
+                wv.setAlpha(0f);
+                wv.setClickable(false);
+                wv.setFocusable(false);
+                wv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+
                 WebSettings settings = wv.getSettings();
                 settings.setJavaScriptEnabled(true);
                 settings.setDomStorageEnabled(true);
+                settings.setDatabaseEnabled(true);
                 settings.setMediaPlaybackRequiresUserGesture(false);
                 settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-                // Linux desktop Chrome UA yields VOE CDN tokens valid for Chromecast, Android TV, and mobile browsers.
-                settings.setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+                settings.setSupportMultipleWindows(true);
+                settings.setJavaScriptCanOpenWindowsAutomatically(false);
+                // Keep real Android Chrome version/platform consistent (just strip "; wv") to pass DDoS-Guard JS checks.
+                String defaultUa = settings.getUserAgentString();
+                if (defaultUa != null && !defaultUa.isEmpty()) {
+                    settings.setUserAgentString(defaultUa.replace("; wv", ""));
+                }
 
-                wv.setWebChromeClient(new WebChromeClient());
+                CookieManager cookieManager = CookieManager.getInstance();
+                cookieManager.setAcceptCookie(true);
+                cookieManager.setAcceptThirdPartyCookies(wv, true);
+
+                String hookJs = "(function(){" +
+                    "if(window.__jbmtHooked)return;window.__jbmtHooked=true;" +
+                    "window.__jbmtStream='';" +
+                    "function save(u){try{" +
+                    "  if(!u||typeof u!=='string')return;" +
+                    "  var abs=new URL(u,location.href).href;" +
+                    "  var low=abs.toLowerCase();var path=low.split('?')[0];" +
+                    "  if(low.indexOf('http')!==0)return;" +
+                    "  if(low.indexOf('bigbuckbunny')!==-1||low.indexOf('test-videos')!==-1||low.indexOf('/av1/')!==-1||low.indexOf('doubleclick')!==-1||low.indexOf('vast')!==-1||low.indexOf('preroll')!==-1)return;" +
+                    "  if(path.endsWith('.ts')||path.endsWith('.m4s')||path.endsWith('.vtt')||path.endsWith('.jpg')||path.endsWith('.png')||path.endsWith('.webp'))return;" +
+                    "  if(path.endsWith('.m3u8')||low.indexOf('.m3u8?')!==-1||path.endsWith('.mp4')||low.indexOf('.mp4?')!==-1||path.endsWith('/master.txt')){" +
+                    "    if(!window.__jbmtStream)window.__jbmtStream=abs;" +
+                    "  }" +
+                    "}catch(e){}}" +
+                    "try{var origFetch=window.fetch;if(origFetch){window.fetch=function(r){try{save(typeof r==='string'?r:(r&&r.url));}catch(e){}return origFetch.apply(this,arguments);};}}catch(e){}" +
+                    "try{var origOpen=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){try{save(u);}catch(e){}return origOpen.apply(this,arguments);};}catch(e){}" +
+                    "try{var desc=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'src');if(desc&&desc.set){Object.defineProperty(HTMLMediaElement.prototype,'src',{get:desc.get,set:function(v){save(v);return desc.set.call(this,v);},configurable:true});}}catch(e){}" +
+                    "try{var origSetAttr=Element.prototype.setAttribute;Element.prototype.setAttribute=function(k,v){try{if(k&&String(k).toLowerCase()==='src')save(v);}catch(e){}return origSetAttr.apply(this,arguments);};}catch(e){}" +
+                    "})();";
+
+                wv.setWebChromeClient(new WebChromeClient() {
+                    @Override
+                    public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                        // Silently block ad popups opened by VOE / Filemoon players.
+                        return false;
+                    }
+                });
+
                 wv.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                        if (request == null || request.getUrl() == null) return true;
+                        String scheme = request.getUrl().getScheme();
+                        if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
+                            return true;
+                        }
+                        String host = request.getUrl().getHost();
+                        if (host != null && isBlockedAdHost(host)) {
+                            return true;
+                        }
+                        return false;
+                    }
+
+                    @Override
+                    public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                        try {
+                            view.evaluateJavascript(hookJs, null);
+                        } catch (Exception ignored) {}
+                    }
+
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        try {
+                            view.evaluateJavascript(hookJs, null);
+                        } catch (Exception ignored) {}
+                    }
+
                     @Override
                     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                         if (!completed.get() && request != null && request.getUrl() != null) {
@@ -1443,11 +1518,14 @@ public class JobbMintaCastPlugin extends Plugin {
                 });
 
                 ViewGroup root = (ViewGroup) getActivity().getWindow().getDecorView();
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(1, 1);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(320, 240);
                 root.addView(wv, lp);
 
                 Map<String, String> headers = new HashMap<>();
-                headers.put("Referer", "https://jobbmintatv.pro/");
+                String resolvedReferer = (referer != null && !referer.isEmpty())
+                    ? referer
+                    : "https://jobbmintatv.pro/";
+                headers.put("Referer", resolvedReferer);
                 wv.loadUrl(embedUrl, headers);
 
                 Runnable[] poller = new Runnable[1];
@@ -1457,7 +1535,7 @@ public class JobbMintaCastPlugin extends Plugin {
                     public void run() {
                         if (completed.get() || webViewHolder[0] == null) return;
                         ticks++;
-                        if (ticks > 22) {
+                        if (ticks > 42) {
                             if (completed.compareAndSet(false, true)) {
                                 cleanup.run();
                                 onError.onError("Nem sikerült közvetlen videófolyamot kinyerni a külső lejátszóból.");
@@ -1467,6 +1545,7 @@ public class JobbMintaCastPlugin extends Plugin {
                         boolean shouldClick = ticks >= 3;
                         String probeJs = "(function(){" +
                             "try{" +
+                            "if(window.__jbmtStream&&window.__jbmtStream.indexOf('http')===0)return window.__jbmtStream;" +
                             "var scripts=document.querySelectorAll('script[type=\"application/json\"]');" +
                             "for(var s=0;s<scripts.length;s++){" +
                             "  try{" +
@@ -1492,14 +1571,17 @@ public class JobbMintaCastPlugin extends Plugin {
                             "}" +
                             "var v=document.querySelector('video');" +
                             "if(v){" +
-                            "  var src=v.currentSrc||v.src||(v.querySelector('source')&&v.querySelector('source').src)||'';" +
-                            "  var low=src.toLowerCase();" +
-                            "  if(src && src.indexOf('http')===0 && low.indexOf('bigbuckbunny')===-1 && low.indexOf('test-videos')===-1 && low.indexOf('/av1/')===-1) return src;" +
+                            "  var rawSrc=v.currentSrc||v.src||(v.querySelector('source')&&v.querySelector('source').getAttribute('src'))||'';" +
+                            "  if(rawSrc){" +
+                            "    try{var abs=new URL(rawSrc,location.href).href;var low=abs.toLowerCase();" +
+                            "      if(abs.indexOf('http')===0 && low.indexOf('bigbuckbunny')===-1 && low.indexOf('test-videos')===-1 && low.indexOf('/av1/')===-1) return abs;" +
+                            "    }catch(ue){}" +
+                            "  }" +
                             "  v.muted=true; if(v.play) try{v.play().catch(function(){});}catch(e){}" +
                             "}" +
                             (shouldClick
-                                ? "var els=document.querySelectorAll('.vjs-big-play-button,.jw-icon-display,.plyr__control--overlaid,.voe-play');" +
-                                  "for(var i=0;i<Math.min(els.length,3);i++){try{els[i].click();}catch(e){}}"
+                                ? "var els=document.querySelectorAll('.vjs-big-play-button,.jw-icon-display,.plyr__control--overlaid,.voe-play,[class*=\"play-btn\"],button[aria-label*=\"play\" i]');" +
+                                  "for(var i=0;i<Math.min(els.length,4);i++){try{els[i].click();}catch(e){}}"
                                 : "") +
                             "}catch(e){} return '';" +
                             "})();";
@@ -1525,15 +1607,27 @@ public class JobbMintaCastPlugin extends Plugin {
         });
     }
 
+    private boolean isBlockedAdHost(String rawHost) {
+        String h = rawHost.toLowerCase(Locale.ROOT);
+        return h.contains("doubleclick") || h.contains("googlesyndication") ||
+            h.contains("popads") || h.contains("propellerads") ||
+            h.contains("exoclick") || h.contains("adsterra") ||
+            h.contains("juicyads") || h.contains("onclickads") ||
+            h.contains("realsrv") || h.contains("highperformanceformat") ||
+            h.contains("tsyndicate") || h.contains("trafficjunky");
+    }
+
     @PluginMethod
     public void extractEmbedStream(PluginCall call) {
         String embedUrl = call.getString("embedUrl", "");
+        String referer = call.getString("referer", "https://jobbmintatv.pro/");
         if (embedUrl == null || embedUrl.isEmpty()) {
             call.reject("Hiányzó beágyazási link.");
             return;
         }
         extractStreamViaHiddenWebView(
             embedUrl,
+            referer,
             (streamUrl, mimeType) -> {
                 JSObject res = new JSObject();
                 res.put("url", streamUrl);
@@ -1548,51 +1642,66 @@ public class JobbMintaCastPlugin extends Plugin {
     @PluginMethod
     public void extractAndCastEmbed(PluginCall call) {
         String embedUrl = call.getString("embedUrl", "");
+        String referer = call.getString("referer", "https://jobbmintatv.pro/");
         String title = call.getString("title", "JobbMintATv");
         String subtitle = call.getString("subtitle", "");
         String posterUrl = call.getString("posterUrl", "");
         int positionSeconds = call.getInt("positionSeconds", 0);
         int durationSeconds = call.getInt("durationSeconds", 0);
         boolean forcePicker = Boolean.TRUE.equals(call.getBoolean("forcePicker", false));
+        boolean isAutoRetry = Boolean.TRUE.equals(call.getBoolean("isAutoRetry", false));
 
         if (embedUrl == null || embedUrl.isEmpty()) {
             call.reject("Hiányzó beágyazási link.");
             return;
         }
 
-        resolveCastSession(call, forcePicker, session ->
+        mainHandler.post(this::clearRecoveryTimers);
+        if (!isAutoRetry) {
+            consecutiveAutoRetries = 0;
+        }
+
+        SessionCallback runExtract = session ->
             extractStreamViaHiddenWebView(
                 embedUrl,
+                referer,
                 (streamUrl, mimeType) ->
-                    loadRemoteMedia(session, streamUrl, title, subtitle, posterUrl, mimeType, positionSeconds, durationSeconds, call),
+                    loadRemoteMedia(session, streamUrl, title, subtitle, posterUrl, mimeType, positionSeconds, durationSeconds, call, isAutoRetry),
                 errMsg -> {
-                    resetStaleCastState();
+                    if (!isAutoRetry) {
+                        resetStaleCastState();
+                    }
                     call.reject(errMsg);
                 }
-            )
-        );
+            );
+
+        if (isAutoRetry && !forcePicker) {
+            resolveCastSessionSilent(call, 0, runExtract);
+        } else {
+            resolveCastSession(call, forcePicker, runExtract);
+        }
     }
 
     private String classifyMediaStreamUrl(String rawUrl) {
         if (rawUrl == null || !rawUrl.startsWith("http")) return null;
         String lower = rawUrl.toLowerCase(Locale.ROOT);
+        String pathPart = lower.split("\\?")[0];
         if (lower.contains("doubleclick") || lower.contains("googlesyndication") ||
             lower.contains("googleadservices") || lower.contains("analytics") ||
-            lower.contains("thumb") || lower.contains("preview") || lower.contains("sprite") ||
             lower.contains("test-videos.co.uk") || lower.contains("bigbuckbunny") ||
             lower.contains("/av1/") || lower.contains("iframes-") || lower.contains("/iframes") ||
-            lower.contains("storyboard") || lower.contains("trickplay") ||
+            pathPart.contains("thumb") || pathPart.contains("preview") || pathPart.contains("sprite") ||
+            pathPart.contains("storyboard") || pathPart.contains("trickplay") ||
             lower.contains("preroll") || lower.contains("vast") || lower.contains("vpaid") ||
             lower.contains(".ads.") || lower.contains("/ads/")) {
             return null;
         }
-        String pathPart = lower.split("\\?")[0];
         if (pathPart.endsWith(".ts") || pathPart.endsWith(".m4s") || pathPart.endsWith(".vtt") ||
             pathPart.endsWith(".jpg") || pathPart.endsWith(".png") || pathPart.endsWith(".webp") ||
             pathPart.endsWith(".css") || pathPart.endsWith(".js")) {
             return null;
         }
-        if (pathPart.endsWith(".m3u8") || lower.contains(".m3u8?") || lower.contains("master.m3u8")) {
+        if (pathPart.endsWith(".m3u8") || lower.contains(".m3u8?") || lower.contains("master.m3u8") || pathPart.endsWith("/master.txt")) {
             return "application/x-mpegURL";
         }
         if (pathPart.endsWith(".mp4") || lower.contains(".mp4?")) {
@@ -2065,6 +2174,7 @@ public class JobbMintaCastPlugin extends Plugin {
         Integer timeoutObj = call.getInt("timeoutMs", 12000);
         int timeoutMs = timeoutObj != null ? timeoutObj : 12000;
         boolean forceIpv4 = Boolean.TRUE.equals(call.getBoolean("forceIpv4", false));
+        boolean manualRedirect = Boolean.TRUE.equals(call.getBoolean("manualRedirect", false));
 
         if (rawUrl == null || (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://"))) {
             call.reject("Érvénytelen HTTP URL.");
@@ -2123,14 +2233,18 @@ public class JobbMintaCastPlugin extends Plugin {
                         }
                     }
 
-                    if (status >= 300 && status < 400 && redirects < 5) {
+                    String locationHeader = "";
+                    if (status >= 300 && status < 400) {
                         String loc = conn.getHeaderField("Location");
                         if (loc != null && !loc.isEmpty()) {
-                            currentUrl = new URL(u, loc).toString();
-                            conn.disconnect();
-                            conn = null;
-                            redirects++;
-                            continue;
+                            locationHeader = new URL(u, loc).toString();
+                            if (!manualRedirect && redirects < 5) {
+                                currentUrl = locationHeader;
+                                conn.disconnect();
+                                conn = null;
+                                redirects++;
+                                continue;
+                            }
                         }
                     }
 
@@ -2157,6 +2271,9 @@ public class JobbMintaCastPlugin extends Plugin {
                     res.put("bodyBase64", bodyBase64);
                     res.put("setCookies", setCookies);
                     res.put("finalUrl", currentUrl);
+                    if (!locationHeader.isEmpty()) {
+                        res.put("location", locationHeader);
+                    }
                     call.resolve(res);
                     return;
                 }

@@ -84,7 +84,7 @@ export function SearchModal({
                     ? 'Sorozat keresése (magyar vagy angol cím)...'
                     : 'Film vagy sorozat keresése...'
                 }
-                className="h-12 w-full rounded-xl border border-white/[0.12] bg-[var(--app-surface)] pl-10 pr-10 text-sm text-white placeholder-[#6B7280] focus:border-[var(--app-accent)] focus:outline-none"
+                className="h-12 w-full rounded-xl border border-white/[0.12] bg-[var(--app-surface)] pl-10 pr-10 text-base sm:text-sm text-white placeholder-[#6B7280] focus:border-[var(--app-accent)] focus:outline-none"
               />
               {query && (
                 <button

@@ -219,7 +219,7 @@ export function SettingsModal({ open, onClose, onApiBaseSaved }: SettingsModalPr
           <section className="space-y-2.5 border-t border-white/[0.08] pt-4">
             <p className="text-sm font-semibold text-white">Háttérszerver címe (opcionális)</p>
             <p className="text-xs text-[#9CA3AF]">
-              A mobilapp (Android / iOS) alapértelmezetten közvetlenül a telefonról éri el a filmeket külön szerver nélkül. Csak akkor töltsd ki, ha saját Node.js háttérszervert szeretnél használni.
+              Az Android alkalmazáshoz alapból nem kell saját szerver. Csak akkor állítsd be, ha saját háttérszervert (pl. Arch Linuxon) futtatsz — ilyenkor add meg a címét (pl. http://192.168.1.x:3000).
             </p>
             <div className="flex gap-2">
               <input
@@ -227,7 +227,7 @@ export function SettingsModal({ open, onClose, onApiBaseSaved }: SettingsModalPr
                 value={apiBaseInput}
                 onChange={(e) => setApiBaseInput(e.target.value)}
                 placeholder="https://..."
-                className="h-11 flex-1 rounded-xl border border-white/[0.1] bg-[var(--app-bg)] px-3 text-xs text-white placeholder-[#6B7280] focus:border-[var(--app-accent)] focus:outline-none"
+                className="h-11 flex-1 min-w-0 rounded-xl border border-white/[0.1] bg-[var(--app-bg)] px-3 text-base sm:text-xs text-white placeholder-[#6B7280] focus:border-[var(--app-accent)] focus:outline-none"
               />
               <button
                 type="button"

@@ -1,4 +1,4 @@
-name: Build Android APK & iOS IPA
+name: Build Android APK
 
 on:
   workflow_dispatch:
@@ -58,32 +58,4 @@ jobs:
         with:
           name: JobbMintATv-Android-APK
           path: JobbMintATv.apk
-          retention-days: 30
-
-  build-ios:
-    name: JobbMintATv Unsigned IPA (iOS)
-    runs-on: macos-15
-
-    steps:
-      - name: Forráskód letöltése
-        uses: actions/checkout@v5
-
-      - name: Node.js beállítása
-        uses: actions/setup-node@v5
-        with:
-          node-version: '22'
-          package-manager-cache: false
-
-      - name: iOS IPA fordítása
-        env:
-          VITE_API_BASE: ${{ github.event.inputs.api_url || '' }}
-        run: |
-          chmod +x ./build-ios.sh
-          ./build-ios.sh
-
-      - name: iOS IPA feltöltése (Artifact)
-        uses: actions/upload-artifact@v6
-        with:
-          name: JobbMintATv-iOS-IPA
-          path: JobbMintATv.ipa
           retention-days: 30

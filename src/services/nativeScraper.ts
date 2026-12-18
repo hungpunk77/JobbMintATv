@@ -49,6 +49,7 @@ const nativeHttpFetch: HttpFetcher = async (url, opts) => {
     body: opts?.body,
     timeoutMs: opts?.timeoutMs ?? 12000,
     forceIpv4: opts?.forceIpv4,
+    manualRedirect: opts?.manualRedirect,
   });
   return {
     ok: res.ok,
@@ -58,6 +59,7 @@ const nativeHttpFetch: HttpFetcher = async (url, opts) => {
     setCookies: Array.isArray(res.setCookies) ? res.setCookies : [],
     videaXs: res.videaXs || undefined,
     finalUrl: res.finalUrl || undefined,
+    location: res.location || undefined,
   };
 };
 
@@ -146,8 +148,13 @@ export async function nativeResolveVideoStream(params: {
     window.Capacitor?.Plugins?.JobbMintaCast?.extractEmbedStream
   ) {
     try {
+      const embedReferer =
+        params.source === 'sorozatok'
+          ? 'https://sorozatok.net/'
+          : 'https://jobbmintatv.pro/';
       const extracted = await window.Capacitor.Plugins.JobbMintaCast.extractEmbedStream({
         embedUrl: res.embedUrl,
+        referer: embedReferer,
       });
       if (extracted?.url) {
         return {

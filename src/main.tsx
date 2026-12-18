@@ -6,8 +6,17 @@ import {applyFontScale, loadFontScale} from './services/storage';
 
 applyFontScale(loadFontScale());
 
-if (typeof window !== 'undefined' && !window.Capacitor?.isNativePlatform?.()) {
-  registerSW({immediate: true});
+if (typeof window !== 'undefined' && !window.Capacitor?.isNativePlatform?.() && 'serviceWorker' in navigator) {
+  try {
+    registerSW({
+      immediate: true,
+      onRegisterError() {
+        // Ignore SW registration failures in restricted iOS contexts (e.g. private mode / auth-gated preview)
+      },
+    });
+  } catch {
+    // ignore
+  }
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
