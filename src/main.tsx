@@ -11,7 +11,7 @@ if (typeof window !== 'undefined' && !window.Capacitor?.isNativePlatform?.() && 
     registerSW({
       immediate: true,
       onRegisterError() {
-        // Ignore SW registration failures in restricted iOS contexts (e.g. private mode / auth-gated preview)
+        // Ignore SW registration failures in restricted browser contexts (e.g. private mode / auth-gated preview)
       },
     });
   } catch {

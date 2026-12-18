@@ -1,20 +1,7 @@
-name: Build Android APK
+name: JobbMintATv Android APK
 
 on:
   workflow_dispatch:
-    inputs:
-      android_build_type:
-        description: 'Android build típusa (debug: azonnal telepíthető, release: aláíratlan)'
-        required: false
-        type: choice
-        options:
-          - debug
-          - release
-        default: debug
-      api_url:
-        description: 'Opcionális saját háttérszerver URL (üresen hagyva közvetlen mobilos mód)'
-        required: false
-        default: ''
   push:
     branches:
       - main
@@ -22,7 +9,7 @@ on:
 
 jobs:
   build-android:
-    name: JobbMintATv APK (Android)
+    name: APK készítése
     runs-on: ubuntu-latest
 
     steps:
@@ -42,16 +29,9 @@ jobs:
           java-version: '21'
 
       - name: Android APK fordítása
-        env:
-          VITE_API_BASE: ${{ github.event.inputs.api_url || '' }}
-          BUILD_TYPE: ${{ github.event.inputs.android_build_type || 'debug' }}
         run: |
           chmod +x ./build.sh
-          if [[ "$BUILD_TYPE" == "release" ]]; then
-            ./build.sh --release
-          else
-            ./build.sh
-          fi
+          ./build.sh
 
       - name: Android APK feltöltése (Artifact)
         uses: actions/upload-artifact@v6

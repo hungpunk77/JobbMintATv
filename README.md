@@ -19,7 +19,7 @@ Mobilra és tabletre optimalizált magyar film- és sorozatkezelő alkalmazás *
 ### 1. Android APK fordítása (GitHub Actions / Linux)
 
 #### Automatikus fordítás GitHubon:
-1. A kódot GitHubra feltöltve (`main` vagy `master` ágra pusholva automatikusan elindul, vagy kézzel: **Actions → Build Android APK → Run workflow**).
+1. A kódot GitHubra feltöltve (`main` vagy `master` ágra pusholva) automatikusan elindul, vagy kézzel kérdés nélkül indítható: **Actions → JobbMintATv Android APK → Run workflow** (`.github/workflows/build-android-apk.yml`).
 2. A futás **Summary** oldalának alján az **Artifacts** részből töltsd le a **`JobbMintATv-Android-APK`** csomagot, amelyben kicsomagolva megtalálod a telepíthető **`JobbMintATv.apk`** fájlt.
 
 #### Helyi fordítás Linuxon:

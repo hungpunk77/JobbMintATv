@@ -8,10 +8,5 @@
   },
   "android": {
     "allowMixedContent": true
-  },
-  "ios": {
-    "contentInset": "never",
-    "allowsLinkPreview": false,
-    "backgroundColor": "#0A0B0E"
   }
 }
